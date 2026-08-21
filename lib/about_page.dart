@@ -19,7 +19,7 @@ class AboutPage extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'About Culture Map',
+          'About Vestige',
           style: GoogleFonts.crimsonText(
             color: SolitudeExplorerTheme.inkBlack,
             fontSize: 18,
@@ -57,7 +57,7 @@ class AboutPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'Culture Map',
+                    'Vestige',
                     style: GoogleFonts.cinzel(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
@@ -98,7 +98,7 @@ class AboutPage extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Culture Map is your companion for exploring historical landmarks and cultural sites around the world. Discover stories from the past, navigate to ancient locations, and collect stamps as you journey through time.',
+                    'Vestige is your companion for exploring historical landmarks and cultural sites around the world. Discover stories from the past, navigate to ancient locations, and collect stamps as you journey through time.',
                     style: GoogleFonts.crimsonText(
                       fontSize: 15,
                       color: SolitudeExplorerTheme.inkBlack,
@@ -174,7 +174,7 @@ class AboutPage extends StatelessWidget {
 
             // Copyright
             Text(
-              '© 2026 Culture Map\nMade with ❤️ for history explorers',
+              '© 2026 Vestige\nMade with ❤️ for history explorers',
               textAlign: TextAlign.center,
               style: GoogleFonts.crimsonText(
                 fontSize: 13,
@@ -254,7 +254,7 @@ class AboutPage extends StatelessWidget {
   void _showLicenses(BuildContext context) {
     showLicensePage(
       context: context,
-      applicationName: 'Culture Map',
+      applicationName: 'Vestige',
       applicationVersion: '1.0.0',
       applicationIcon: Container(
         width: 60,

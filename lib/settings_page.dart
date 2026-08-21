@@ -186,7 +186,7 @@ class _SettingsPageState extends State<SettingsPage> {
             _buildDivider(),
             _buildSettingsTile(
               icon: Icons.info_outline,
-              title: 'About Culture Map',
+              title: 'About Vestige',
               trailing: 'v1.0.0',
               onTap: () => Navigator.push(
                 context,

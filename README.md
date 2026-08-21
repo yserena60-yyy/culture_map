@@ -1,6 +1,6 @@
-# CultureMap
+# Vestige
 
-A Flutter app for discovering and collecting historical and cultural landmarks. Built around a vintage manuscript aesthetic inspired by *One Hundred Years of Solitude*, CultureMap turns cultural exploration into a personal, gamified journey.
+A Flutter app for discovering and collecting historical and cultural landmarks. Built around a vintage manuscript aesthetic inspired by *One Hundred Years of Solitude*, Vestige turns cultural exploration into a personal, gamified journey.
 
 **Live demo:** https://yserena60-yyy.github.io/culture_map/
 

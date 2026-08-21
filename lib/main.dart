@@ -259,7 +259,7 @@ class CultureMapApp extends StatelessWidget {
       builder: (context, locale, _) {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
-          title: 'CultureMap',
+          title: 'Vestige',
           locale: locale,
           localizationsDelegates: const [
             AppLocalizations.delegate,
@@ -1421,7 +1421,7 @@ class _MapPageState extends State<MapPage> {
 
       final response = await http.get(url, headers: {
         if (!kIsWeb)
-          'User-Agent': 'CultureMap/1.0 (mailto:hello@example.com)',
+          'User-Agent': 'Vestige/1.0 (mailto:hello@example.com)',
         'Accept': 'application/json'
       });
 
@@ -3959,7 +3959,7 @@ class _PassportPageViewState extends State<PassportPageView> {
                       child: CachedNetworkImage(
                         imageUrl: stamp.imageUrl,
                         httpHeaders: const {
-                          'User-Agent': 'CultureMapApp/1.0 (contact@culturemap.com)'
+                          'User-Agent': 'Vestige/1.0 (contact@vestige.app)'
                         },
                         memCacheWidth: 150,
                         fit: BoxFit.cover,
@@ -4041,7 +4041,7 @@ class _PassportPageViewState extends State<PassportPageView> {
                     child: CachedNetworkImage(
                       imageUrl: stamp.imageUrl,
                       httpHeaders: const {
-                        'User-Agent': 'CultureMapApp/1.0 (contact@culturemap.com)'
+                        'User-Agent': 'Vestige/1.0 (contact@vestige.app)'
                       },
                       memCacheWidth: 150,
                       fit: BoxFit.cover,
