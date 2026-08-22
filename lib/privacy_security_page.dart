@@ -16,7 +16,6 @@ class _PrivacySecurityPageState extends State<PrivacySecurityPage> {
   bool _shareLocation = true;
   bool _showProfilePublic = false;
   bool _allowDataCollection = true;
-  final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   bool _isChangingPassword = false;
@@ -29,7 +28,6 @@ class _PrivacySecurityPageState extends State<PrivacySecurityPage> {
 
   @override
   void dispose() {
-    _currentPasswordController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -75,7 +73,6 @@ class _PrivacySecurityPageState extends State<PrivacySecurityPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Password updated successfully')),
         );
-        _currentPasswordController.clear();
         _newPasswordController.clear();
         _confirmPasswordController.clear();
       }
@@ -200,11 +197,6 @@ class _PrivacySecurityPageState extends State<PrivacySecurityPage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                _buildPasswordField(
-                  controller: _currentPasswordController,
-                  label: 'Current Password',
-                ),
-                const SizedBox(height: 12),
                 _buildPasswordField(
                   controller: _newPasswordController,
                   label: 'New Password',

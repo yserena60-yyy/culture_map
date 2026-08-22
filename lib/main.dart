@@ -323,6 +323,15 @@ class _ShellPageState extends State<ShellPage> {
     }, onError: (error) {
       debugPrint('Supabase Stream subscription error: $error');
     });
+
+    Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      if (!mounted) return;
+      if (data.event == AuthChangeEvent.passwordRecovery) {
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ResetPasswordPage()),
+        );
+      }
+    });
   }
 
   List<Widget> get _pages => [
@@ -530,11 +539,13 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
   bool _isLogin = true;
   bool _isLoading = false;
   String? _errorMessage;
+  String? _infoMessage;
 
   Future<void> _submit() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _infoMessage = null;
     });
 
     try {
@@ -559,6 +570,41 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
         } else {
           if (mounted) Navigator.pop(context);
         }
+      }
+    } on AuthException catch (e) {
+      setState(() => _errorMessage = e.message);
+    } catch (e) {
+      setState(() => _errorMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _sendPasswordReset() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty) {
+      setState(() {
+        _errorMessage = 'Enter your email above first.';
+        _infoMessage = null;
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _infoMessage = null;
+    });
+
+    try {
+      await Supabase.instance.client.auth.resetPasswordForEmail(
+        email,
+        redirectTo: kIsWeb ? Uri.base.toString() : null,
+      );
+      if (mounted) {
+        setState(() {
+          _infoMessage = 'Password reset email sent. Check your inbox for a link.';
+        });
       }
     } on AuthException catch (e) {
       setState(() => _errorMessage = e.message);
@@ -601,6 +647,11 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
                 style: const TextStyle(color: SolitudeExplorerTheme.burgundyRed)),
             const SizedBox(height: 12),
           ],
+          if (_infoMessage != null) ...[
+            Text(_infoMessage!,
+                style: const TextStyle(color: Color(0xFF3D5A3F))),
+            const SizedBox(height: 12),
+          ],
           TextField(
             controller: _emailCtrl,
             decoration: const InputDecoration(
@@ -614,7 +665,17 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
                 labelText: 'Password', border: OutlineInputBorder()),
             obscureText: true,
           ),
-          const SizedBox(height: 24),
+          if (_isLogin) ...[
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _isLoading ? null : _sendPasswordReset,
+                child: const Text('Forgot password?'),
+              ),
+            ),
+          ] else
+            const SizedBox(height: 8),
+          const SizedBox(height: 16),
           ElevatedButton(
             onPressed: _isLoading ? null : _submit,
             style: ElevatedButton.styleFrom(
@@ -632,12 +693,134 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
                         const TextStyle(color: Colors.white, fontSize: 16)),
           ),
           TextButton(
-            onPressed: () => setState(() => _isLogin = !_isLogin),
+            onPressed: () => setState(() {
+              _isLogin = !_isLogin;
+              _errorMessage = null;
+              _infoMessage = null;
+            }),
             child: Text(_isLogin
                 ? 'No account? Sign up'
                 : 'Already have an account? Login'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Reset Password Page — reached via the password recovery email link
+// =====================================================================
+class ResetPasswordPage extends StatefulWidget {
+  const ResetPasswordPage({super.key});
+
+  @override
+  State<ResetPasswordPage> createState() => _ResetPasswordPageState();
+}
+
+class _ResetPasswordPageState extends State<ResetPasswordPage> {
+  final _newPasswordCtrl = TextEditingController();
+  final _confirmPasswordCtrl = TextEditingController();
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _newPasswordCtrl.dispose();
+    _confirmPasswordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_newPasswordCtrl.text != _confirmPasswordCtrl.text) {
+      setState(() => _errorMessage = 'Passwords do not match.');
+      return;
+    }
+    if (_newPasswordCtrl.text.length < 6) {
+      setState(() => _errorMessage = 'Password must be at least 6 characters.');
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(password: _newPasswordCtrl.text),
+      );
+      if (mounted) {
+        Navigator.of(context).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Password updated successfully')),
+        );
+      }
+    } on AuthException catch (e) {
+      setState(() => _errorMessage = e.message);
+    } catch (e) {
+      setState(() => _errorMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: SolitudeExplorerTheme.agedYellow,
+      appBar: AppBar(
+        backgroundColor: SolitudeExplorerTheme.agedYellow,
+        elevation: 0,
+        title: const Text('Reset Password',
+            style: TextStyle(color: SolitudeExplorerTheme.inkBlack)),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Choose a new password for your account.',
+              style: TextStyle(color: SolitudeExplorerTheme.fadedInk),
+            ),
+            const SizedBox(height: 24),
+            if (_errorMessage != null) ...[
+              Text(_errorMessage!,
+                  style: const TextStyle(color: SolitudeExplorerTheme.burgundyRed)),
+              const SizedBox(height: 12),
+            ],
+            TextField(
+              controller: _newPasswordCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'New Password', border: OutlineInputBorder()),
+              obscureText: true,
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _confirmPasswordCtrl,
+              decoration: const InputDecoration(
+                  labelText: 'Confirm New Password', border: OutlineInputBorder()),
+              obscureText: true,
+            ),
+            const SizedBox(height: 24),
+            ElevatedButton(
+              onPressed: _isLoading ? null : _submit,
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                backgroundColor: SolitudeExplorerTheme.burgundyRed,
+              ),
+              child: _isLoading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2))
+                  : const Text('Update Password',
+                      style: TextStyle(color: Colors.white, fontSize: 16)),
+            ),
+          ],
+        ),
       ),
     );
   }
