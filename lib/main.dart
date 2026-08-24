@@ -323,15 +323,6 @@ class _ShellPageState extends State<ShellPage> {
     }, onError: (error) {
       debugPrint('Supabase Stream subscription error: $error');
     });
-
-    Supabase.instance.client.auth.onAuthStateChange.listen((data) {
-      if (!mounted) return;
-      if (data.event == AuthChangeEvent.passwordRecovery) {
-        Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const ResetPasswordPage()),
-        );
-      }
-    });
   }
 
   List<Widget> get _pages => [
@@ -580,41 +571,6 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
     }
   }
 
-  Future<void> _sendPasswordReset() async {
-    final email = _emailCtrl.text.trim();
-    if (email.isEmpty) {
-      setState(() {
-        _errorMessage = 'Enter your email above first.';
-        _infoMessage = null;
-      });
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-      _infoMessage = null;
-    });
-
-    try {
-      await Supabase.instance.client.auth.resetPasswordForEmail(
-        email,
-        redirectTo: kIsWeb ? Uri.base.toString() : null,
-      );
-      if (mounted) {
-        setState(() {
-          _infoMessage = 'Password reset email sent. Check your inbox for a link.';
-        });
-      }
-    } on AuthException catch (e) {
-      setState(() => _errorMessage = e.message);
-    } catch (e) {
-      setState(() => _errorMessage = e.toString());
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -669,7 +625,15 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
-                onPressed: _isLoading ? null : _sendPasswordReset,
+                onPressed: _isLoading
+                    ? null
+                    : () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const ForgotPasswordPage(),
+                          ),
+                        );
+                      },
                 child: const Text('Forgot password?'),
               ),
             ),
@@ -709,29 +673,69 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
 }
 
 // =====================================================================
-// Reset Password Page — reached via the password recovery email link
+// Forgot Password Page — email a 6-digit OTP, then verify + set new password
 // =====================================================================
-class ResetPasswordPage extends StatefulWidget {
-  const ResetPasswordPage({super.key});
+class ForgotPasswordPage extends StatefulWidget {
+  const ForgotPasswordPage({super.key});
 
   @override
-  State<ResetPasswordPage> createState() => _ResetPasswordPageState();
+  State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
 }
 
-class _ResetPasswordPageState extends State<ResetPasswordPage> {
+class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
+  final _emailCtrl = TextEditingController();
+  final _otpCtrl = TextEditingController();
   final _newPasswordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
+  bool _codeSent = false;
   bool _isLoading = false;
   String? _errorMessage;
+  String? _infoMessage;
 
   @override
   void dispose() {
+    _emailCtrl.dispose();
+    _otpCtrl.dispose();
     _newPasswordCtrl.dispose();
     _confirmPasswordCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _sendCode() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty) {
+      setState(() => _errorMessage = 'Enter your email first.');
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _infoMessage = null;
+    });
+
+    try {
+      await Supabase.instance.client.auth.resetPasswordForEmail(email);
+      if (mounted) {
+        setState(() {
+          _codeSent = true;
+          _infoMessage = 'A 6-digit code was sent to $email.';
+        });
+      }
+    } on AuthException catch (e) {
+      setState(() => _errorMessage = e.message);
+    } catch (e) {
+      setState(() => _errorMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _confirmReset() async {
+    if (_otpCtrl.text.trim().isEmpty) {
+      setState(() => _errorMessage = 'Enter the code from your email.');
+      return;
+    }
     if (_newPasswordCtrl.text != _confirmPasswordCtrl.text) {
       setState(() => _errorMessage = 'Passwords do not match.');
       return;
@@ -744,9 +748,15 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _infoMessage = null;
     });
 
     try {
+      await Supabase.instance.client.auth.verifyOTP(
+        type: OtpType.recovery,
+        email: _emailCtrl.text.trim(),
+        token: _otpCtrl.text.trim(),
+      );
       await Supabase.instance.client.auth.updateUser(
         UserAttributes(password: _newPasswordCtrl.text),
       );
@@ -780,9 +790,11 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Choose a new password for your account.',
-              style: TextStyle(color: SolitudeExplorerTheme.fadedInk),
+            Text(
+              _codeSent
+                  ? 'Enter the code from your email and choose a new password.'
+                  : 'Enter your account email. We will send you a 6-digit code.',
+              style: const TextStyle(color: SolitudeExplorerTheme.fadedInk),
             ),
             const SizedBox(height: 24),
             if (_errorMessage != null) ...[
@@ -790,35 +802,83 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
                   style: const TextStyle(color: SolitudeExplorerTheme.burgundyRed)),
               const SizedBox(height: 12),
             ],
+            if (_infoMessage != null) ...[
+              Text(_infoMessage!, style: const TextStyle(color: Color(0xFF3D5A3F))),
+              const SizedBox(height: 12),
+            ],
             TextField(
-              controller: _newPasswordCtrl,
+              controller: _emailCtrl,
+              enabled: !_codeSent,
               decoration: const InputDecoration(
-                  labelText: 'New Password', border: OutlineInputBorder()),
-              obscureText: true,
+                  labelText: 'Email', border: OutlineInputBorder()),
+              keyboardType: TextInputType.emailAddress,
             ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _confirmPasswordCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'Confirm New Password', border: OutlineInputBorder()),
-              obscureText: true,
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: _isLoading ? null : _submit,
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                backgroundColor: SolitudeExplorerTheme.burgundyRed,
+            if (!_codeSent) ...[
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: _isLoading ? null : _sendCode,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  backgroundColor: SolitudeExplorerTheme.burgundyRed,
+                ),
+                child: _isLoading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2))
+                    : const Text('Send Code',
+                        style: TextStyle(color: Colors.white, fontSize: 16)),
               ),
-              child: _isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2))
-                  : const Text('Update Password',
-                      style: TextStyle(color: Colors.white, fontSize: 16)),
-            ),
+            ] else ...[
+              const SizedBox(height: 16),
+              TextField(
+                controller: _otpCtrl,
+                decoration: const InputDecoration(
+                    labelText: '6-Digit Code', border: OutlineInputBorder()),
+                keyboardType: TextInputType.number,
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _newPasswordCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'New Password', border: OutlineInputBorder()),
+                obscureText: true,
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _confirmPasswordCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Confirm New Password', border: OutlineInputBorder()),
+                obscureText: true,
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: _isLoading ? null : _confirmReset,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  backgroundColor: SolitudeExplorerTheme.burgundyRed,
+                ),
+                child: _isLoading
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2))
+                    : const Text('Update Password',
+                        style: TextStyle(color: Colors.white, fontSize: 16)),
+              ),
+              TextButton(
+                onPressed: _isLoading
+                    ? null
+                    : () => setState(() {
+                          _codeSent = false;
+                          _errorMessage = null;
+                          _infoMessage = null;
+                        }),
+                child: const Text('Use a different email'),
+              ),
+            ],
           ],
         ),
       ),
