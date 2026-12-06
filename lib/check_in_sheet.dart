@@ -77,8 +77,8 @@ class _CheckInSheetState extends State<CheckInSheet> {
   }
 
   Future<String?> _uploadImage(XFile imageFile, String userId) async {
-    final fileName = '${userId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-    final filePath = 'checkins/$fileName';
+    final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+    final filePath = '$userId/checkins/$fileName';
     final bytes = await imageFile.readAsBytes();
     await Supabase.instance.client.storage
         .from('user-content')
@@ -118,6 +118,8 @@ class _CheckInSheetState extends State<CheckInSheet> {
             ? null
             : _noteController.text.trim(),
         isBackfill: isBackfill,
+        userLat: widget.currentLocation?.latitude,
+        userLng: widget.currentLocation?.longitude,
       );
 
       if (mounted) {

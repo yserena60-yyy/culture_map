@@ -288,6 +288,8 @@ class SupabaseService {
     String? photoUrl,
     String? note,
     bool isBackfill = false,
+    double? userLat,
+    double? userLng,
   }) async {
     final user = _client.auth.currentUser;
     if (user == null) throw Exception('User not authenticated');
@@ -299,7 +301,9 @@ class SupabaseService {
       'photo_url': photoUrl,
       'note': note,
       'is_backfill': isBackfill,
-      'checked_in_at': DateTime.now().toIso8601String(),
+      // Sent so the server can re-check the distance.
+      'user_lat': userLat,
+      'user_lng': userLng,
     });
   }
 }
