@@ -6,7 +6,8 @@
 
 | 文件 | 改动 |
 |---|---|
-| `supabase/migrations/20261206_security_hardening.sql` | 新增。存储桶只能改删自己上传的文件；`user_profiles` 的 xp/level 不能从 app 修改；打卡由服务器再核一次距离，补打卡必须带本人上传的照片 |
+| `supabase/migrations/20261206_security_hardening.sql` | 新增。存储桶只能改删自己上传的文件；`user_profiles` 的 xp/level 不能从 app 修改 |
+| `supabase/migrations/20261206b_checkin_validation.sql` | 新增。打卡由服务器再核一次距离，补打卡必须带本人上传的照片 |
 | `lib/check_in_sheet.dart`、`lib/edit_profile_page.dart`、`lib/landmark_detail_page_new.dart` | 图片上传路径改成 `用户id/类别/时间戳.jpg`，配合新的存储规则 |
 | `lib/supabase_service.dart` | 打卡时把用户坐标发给服务器；打卡时间改由服务器填写 |
 | `lib/main.dart` | 地标先显示在地图上，Wikipedia 摘要之后每次 8 条并行补全；同一片区域和同一词条有缓存；User-Agent 改成真实项目地址 |
@@ -16,14 +17,13 @@
 
 ## 需要你做的事
 
-### 1. 在 Supabase 运行数据库迁移（约 5 分钟）
-1. 打开 Supabase 后台 → SQL Editor → New query。
-2. 粘贴 `supabase/migrations/20261206_security_hardening.sql` 全部内容，点 Run。
-3. 到 Storage → Policies，看 `user-content` 下面是否还有别的旧规则允许所有登录用户 UPDATE 或 DELETE。如果有，删掉，只保留：
-   `Allow public reads`、`user_content_insert_own`、`user_content_update_own`、`user_content_delete_own`。
-4. 如果运行时报错说 `stamps` 表没有 `lat` 或 `lng` 列，把报错截图发我。
+### 1. 在 Supabase 运行数据库迁移（分两步）
+**第一步（现在就可以运行）**：`supabase/migrations/20261206_security_hardening.sql`
+- 存储权限和 xp/level 保护。对线上旧版 app 也兼容，运行后旧版照常能上传图片。
+- 运行后到 Storage → Policies，确认 `user-content` 下只剩：`Allow public reads`、`user_content_insert_own`、`user_content_update_own`、`user_content_delete_own`。
 
-**顺序很重要**：先运行 SQL，再发布新版 app。运行 SQL 之后，旧版 app 上传图片会失败（旧路径不在用户自己的文件夹里），所以两步最好在同一天完成。
+**第二步（新版 app 发布之后再运行）**：`supabase/migrations/20261206b_checkin_validation.sql`
+- 打卡距离校验。旧版 app 不会发送用户坐标，提前运行会让旧版无法正常打卡。
 
 ### 2. 在电脑上编译检查（约 10 分钟）
 在项目文件夹打开终端：
