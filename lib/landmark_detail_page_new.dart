@@ -74,8 +74,8 @@ class _LandmarkDetailPageNewState extends State<LandmarkDetailPageNew> {
 
   Future<String?> _uploadCommentImage(XFile imageFile, String userId) async {
     try {
-      final fileName = '${userId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final filePath = 'comments/$fileName';
+      final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final filePath = '$userId/comments/$fileName';
 
       final bytes = await imageFile.readAsBytes();
       await Supabase.instance.client.storage

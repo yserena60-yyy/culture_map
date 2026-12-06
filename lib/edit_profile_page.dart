@@ -123,8 +123,8 @@ class _EditProfilePageState extends State<EditProfilePage> {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) return null;
 
-      final fileName = '${user.id}_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final filePath = 'avatars/$fileName';
+      final fileName = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final filePath = '${user.id}/avatars/$fileName';
 
       final bytes = await imageFile.readAsBytes();
       await Supabase.instance.client.storage

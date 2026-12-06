@@ -1371,6 +1371,13 @@ class _MapPageState extends State<MapPage> {
   final SupabaseService _supabaseService = SupabaseService();
 
   List<WikiPlace> _wikiPlaces = [];
+
+  // Caches so moving the map back to an area, or reopening a landmark,
+  // does not query Wikidata / Wikipedia again.
+  static final Map<String, List<WikiPlace>> _wikiAreaCache = {};
+  static final Map<String, Map<String, String?>> _wikiSummaryCache = {};
+  int _wikiSearchGeneration = 0;
+
   List<dynamic> _searchResults = [];
   bool _loadingWiki = false;
   bool _loadingSearch = false;
@@ -1625,6 +1632,19 @@ class _MapPageState extends State<MapPage> {
   }
 
   Future<void> _searchWikidataNearby(LatLng center) async {
+    // A newer search makes older ones stop updating the map.
+    final int generation = ++_wikiSearchGeneration;
+    // About 1 km grid cell.
+    final areaKey =
+        '${center.latitude.toStringAsFixed(2)},${center.longitude.toStringAsFixed(2)}';
+    final cachedArea = _wikiAreaCache[areaKey];
+    if (cachedArea != null) {
+      setState(() {
+        _wikiPlaces = cachedArea;
+        _loadingWiki = false;
+      });
+      return;
+    }
     setState(() => _loadingWiki = true);
     try {
       final sparqlQuery = '''
@@ -1664,7 +1684,7 @@ class _MapPageState extends State<MapPage> {
 
       final response = await http.get(url, headers: {
         if (!kIsWeb)
-          'User-Agent': 'Vestige/1.0 (mailto:hello@example.com)',
+          'User-Agent': _wikimediaUserAgent,
         'Accept': 'application/json'
       });
 
@@ -1748,23 +1768,14 @@ class _MapPageState extends State<MapPage> {
         String? imageUrl = imageByEntity[entityId];
         String? description = descriptionByEntity[entityId];
 
-        // Fetch detailed content from Wikipedia API if article URL exists
-        if (articleUrl != null) {
-          try {
-            final wikiContent = await _fetchWikipediaContent(articleUrl);
-            if (wikiContent != null) {
-              // Use Wikipedia's better image if available
-              if (wikiContent['image'] != null) {
-                imageUrl = wikiContent['image'];
-              }
-              // Use Wikipedia's extract (first few paragraphs) instead of short description
-              if (wikiContent['extract'] != null && wikiContent['extract']!.isNotEmpty) {
-                description = wikiContent['extract'];
-              }
-            }
-          } catch (e) {
-            debugPrint('Wikipedia fetch error for $title: $e');
-          }
+        // Wikipedia summaries are loaded afterwards in small parallel
+        // batches (see _enrichWithWikipedia), so markers appear at once.
+        final cachedSummary =
+            articleUrl != null ? _wikiSummaryCache[articleUrl] : null;
+        if (cachedSummary != null) {
+          imageUrl = cachedSummary['image'] ?? imageUrl;
+          final extract = cachedSummary['extract'];
+          if (extract != null && extract.isNotEmpty) description = extract;
         }
 
         places.add(WikiPlace(
@@ -1782,16 +1793,74 @@ class _MapPageState extends State<MapPage> {
         ));
       }
 
-      if (mounted) {
-        setState(() => _wikiPlaces = places);
-      }
+      if (!mounted || generation != _wikiSearchGeneration) return;
+      setState(() {
+        _wikiPlaces = places;
+        _loadingWiki = false;
+      });
+      await _enrichWithWikipedia(places, generation, areaKey);
     } catch (e) {
       debugPrint('Wikidata Error: $e');
     } finally {
-      if (mounted) {
+      if (mounted && generation == _wikiSearchGeneration && _loadingWiki) {
         setState(() => _loadingWiki = false);
       }
     }
+  }
+
+  static const String _wikimediaUserAgent =
+      'Vestige/1.0 (https://github.com/yserena60-yyy/culture_map)';
+
+  /// Loads Wikipedia summaries 8 at a time and refreshes the map after
+  /// each batch. Stops early if the user has moved to another area.
+  Future<void> _enrichWithWikipedia(
+      List<WikiPlace> places, int generation, String areaKey) async {
+    final enriched = List<WikiPlace>.from(places);
+    final pending = <int>[
+      for (var i = 0; i < enriched.length; i++)
+        if (enriched[i].articleUrl != null &&
+            !_wikiSummaryCache.containsKey(enriched[i].articleUrl))
+          i
+    ];
+
+    const batchSize = 8;
+    for (var start = 0; start < pending.length; start += batchSize) {
+      if (!mounted || generation != _wikiSearchGeneration) return;
+      final batch = pending.skip(start).take(batchSize);
+      await Future.wait(batch.map((i) async {
+        final url = enriched[i].articleUrl!;
+        final content = await _fetchWikipediaContent(url);
+        _wikiSummaryCache[url] = content ?? const <String, String?>{};
+        enriched[i] = _withWikipediaContent(enriched[i], content);
+      }));
+      if (!mounted || generation != _wikiSearchGeneration) return;
+      setState(() => _wikiPlaces = List<WikiPlace>.from(enriched));
+    }
+
+    if (_wikiAreaCache.length >= 30) {
+      _wikiAreaCache.remove(_wikiAreaCache.keys.first);
+    }
+    _wikiAreaCache[areaKey] = enriched;
+  }
+
+  WikiPlace _withWikipediaContent(
+      WikiPlace place, Map<String, String?>? content) {
+    if (content == null) return place;
+    final extract = content['extract'];
+    return WikiPlace(
+      entityId: place.entityId,
+      title: place.title,
+      type: place.type,
+      lat: place.lat,
+      lng: place.lng,
+      numericYear: place.numericYear,
+      displayYear: place.displayYear,
+      articleUrl: place.articleUrl,
+      imageUrl: content['image'] ?? place.imageUrl,
+      description:
+          (extract != null && extract.isNotEmpty) ? extract : place.description,
+      sitelinks: place.sitelinks,
+    );
   }
 
   /// Fetch real content from Wikipedia API
@@ -1808,6 +1877,7 @@ class _MapPageState extends State<MapPage> {
       );
 
       final response = await http.get(apiUrl, headers: {
+        if (!kIsWeb) 'User-Agent': _wikimediaUserAgent,
         'Accept': 'application/json',
       });
 
@@ -2939,7 +3009,7 @@ class _MapPageState extends State<MapPage> {
             // Mapbox vintage/outdoors style
             TileLayer(
               urlTemplate: mapboxStyleUrl,
-              userAgentPackageName: 'com.example.culture_map',
+              userAgentPackageName: 'io.github.yserena60.vestige',
               maxZoom: 22,
               tileSize: 512,
               zoomOffset: -1,
@@ -3620,7 +3690,7 @@ class _PickLocationPageState extends State<PickLocationPage> {
             children: [
               TileLayer(
                   urlTemplate: mapboxStyleUrl,
-                  userAgentPackageName: 'com.example.culture_map',
+                  userAgentPackageName: 'io.github.yserena60.vestige',
                   maxZoom: 22,
                   tileSize: 512,
                   zoomOffset: -1),
