@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'solitude_explorer_theme.dart';
+import 'moderation.dart';
 
 class PrivacySecurityPage extends StatefulWidget {
   const PrivacySecurityPage({super.key});
@@ -20,10 +21,117 @@ class _PrivacySecurityPageState extends State<PrivacySecurityPage> {
   final _confirmPasswordController = TextEditingController();
   bool _isChangingPassword = false;
 
+  // Users this account has hidden: id -> display name
+  Map<String, String> _blockedUsers = {};
+  bool _isDeletingAccount = false;
+
   @override
   void initState() {
     super.initState();
     _loadPrivacySettings();
+    _loadBlockedUsers();
+  }
+
+  Future<void> _loadBlockedUsers() async {
+    try {
+      final ids = await ModerationService.blockedUserIds();
+      final names = <String, String>{
+        for (final id in ids) id: 'User ${id.substring(0, 6)}'
+      };
+      if (ids.isNotEmpty) {
+        final rows = await Supabase.instance.client
+            .from('profiles')
+            .select('id, username')
+            .inFilter('id', ids);
+        for (final r in rows as List) {
+          final name = r['username'] as String?;
+          if (name != null && name.isNotEmpty) names[r['id'] as String] = name;
+        }
+      }
+      if (mounted) setState(() => _blockedUsers = names);
+    } catch (e) {
+      debugPrint('Could not load hidden users: $e');
+    }
+  }
+
+  Future<void> _unblock(String userId) async {
+    try {
+      await ModerationService.unblockUser(userId);
+      if (mounted) setState(() => _blockedUsers.remove(userId));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final confirmCtrl = TextEditingController();
+    final confirmWord = tr(context, 'DELETE', '删除');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          backgroundColor: SolitudeExplorerTheme.stainedPaper,
+          title: Text(tr(context, 'Delete account?', '删除账号？')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tr(
+                context,
+                'This permanently deletes your profile, comments, photos, check-ins, stamps, saved places and the places you added. It cannot be undone.',
+                '这会永久删除你的资料、评论、照片、打卡、印章、收藏和你添加的地点，无法恢复。',
+              )),
+              const SizedBox(height: 16),
+              Text(tr(context, 'Type $confirmWord to confirm:',
+                  '输入"$confirmWord"确认：')),
+              const SizedBox(height: 8),
+              TextField(
+                controller: confirmCtrl,
+                onChanged: (_) => setLocal(() {}),
+                decoration:
+                    const InputDecoration(border: OutlineInputBorder()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(tr(context, 'Cancel', '取消')),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: SolitudeExplorerTheme.burgundyRed),
+              onPressed: confirmCtrl.text.trim() == confirmWord
+                  ? () => Navigator.pop(ctx, true)
+                  : null,
+              child: Text(tr(context, 'Delete forever', '永久删除')),
+            ),
+          ],
+        ),
+      ),
+    );
+    confirmCtrl.dispose();
+    if (ok != true || !mounted) return;
+
+    setState(() => _isDeletingAccount = true);
+    try {
+      await ModerationService.deleteMyAccount();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr(context, 'Your account has been deleted.',
+              '你的账号已删除。'))));
+      Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isDeletingAccount = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(tr(context, 'Could not delete account: $e',
+                '删除失败：$e'))));
+      }
+    }
   }
 
   @override
@@ -240,6 +348,81 @@ class _PrivacySecurityPageState extends State<PrivacySecurityPage> {
               ],
             ),
           ),
+          if (Supabase.instance.client.auth.currentUser != null) ...[
+            const SizedBox(height: 24),
+            Text(
+              tr(context, 'HIDDEN USERS', '已屏蔽的用户'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: SolitudeExplorerTheme.fadedInk,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: SolitudeExplorerTheme.stainedPaperEdge),
+              ),
+              child: _blockedUsers.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        tr(context, 'You have not hidden anyone.',
+                            '你还没有屏蔽任何人。'),
+                        style: TextStyle(color: SolitudeExplorerTheme.fadedInk),
+                      ),
+                    )
+                  : Column(
+                      children: [
+                        for (final entry in _blockedUsers.entries)
+                          ListTile(
+                            leading: const Icon(Icons.person_off_outlined),
+                            title: Text(entry.value),
+                            trailing: TextButton(
+                              onPressed: () => _unblock(entry.key),
+                              child: Text(tr(context, 'Unhide', '取消屏蔽')),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              tr(context, 'ACCOUNT', '账号'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: SolitudeExplorerTheme.fadedInk,
+                letterSpacing: 0.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _isDeletingAccount ? null : _deleteAccount,
+                icon: _isDeletingAccount
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.delete_forever_outlined),
+                label: Text(tr(context, 'Delete account', '删除账号')),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: SolitudeExplorerTheme.burgundyRed,
+                  side: const BorderSide(color: SolitudeExplorerTheme.burgundyRed),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
         ],
       ),
     );

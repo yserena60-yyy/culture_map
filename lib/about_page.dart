@@ -153,13 +153,13 @@ class AboutPage extends StatelessWidget {
                   _buildLinkTile(
                     icon: Icons.privacy_tip_outlined,
                     title: 'Privacy Policy',
-                    onTap: () => _launchURL('https://culturemap.example.com/privacy'),
+                    onTap: () => _launchURL('https://yserena60-yyy.github.io/culture_map/privacy.html'),
                   ),
                   const Divider(height: 1, indent: 54),
                   _buildLinkTile(
                     icon: Icons.description_outlined,
                     title: 'Terms of Service',
-                    onTap: () => _launchURL('https://culturemap.example.com/terms'),
+                    onTap: () => _launchURL('https://yserena60-yyy.github.io/culture_map/terms.html'),
                   ),
                   const Divider(height: 1, indent: 54),
                   _buildLinkTile(
