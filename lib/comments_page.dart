@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'solitude_explorer_theme.dart';
+import 'moderation.dart';
 
 class CommentsPage extends StatefulWidget {
   final String placeName;
@@ -207,6 +208,10 @@ class _CommentsPageState extends State<CommentsPage> {
     final rating = comment['rating'] as int?;
     final content = comment['content'] as String? ?? '';
     final imageUrl = comment['image_url'] as String?;
+    final authorId = comment['user_id'] as String?;
+    final commentId = comment['id']?.toString();
+    final isMine = authorId != null &&
+        authorId == Supabase.instance.client.auth.currentUser?.id;
     final createdAt = DateTime.parse(comment['created_at']);
     final formattedDate = '${createdAt.year}-${createdAt.month.toString().padLeft(2, '0')}-${createdAt.day.toString().padLeft(2, '0')}';
 
@@ -243,6 +248,7 @@ class _CommentsPageState extends State<CommentsPage> {
                 ),
                 const Spacer(),
               ],
+              if (rating == null) const Spacer(),
               Text(
                 formattedDate,
                 style: GoogleFonts.crimsonText(
@@ -250,6 +256,20 @@ class _CommentsPageState extends State<CommentsPage> {
                   color: SolitudeExplorerTheme.fadedInk,
                 ),
               ),
+              if (!isMine && commentId != null)
+                IconButton(
+                  icon: const Icon(Icons.more_vert, size: 18),
+                  color: SolitudeExplorerTheme.fadedInk,
+                  visualDensity: VisualDensity.compact,
+                  tooltip: tr(context, 'Report or hide', '举报或屏蔽'),
+                  onPressed: () => showContentActions(
+                    context,
+                    contentType: 'comment',
+                    contentId: commentId,
+                    authorId: authorId,
+                    onChanged: _loadComments,
+                  ),
+                ),
             ],
           ),
           if (content.isNotEmpty) ...[

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'solitude_explorer_theme.dart';
 import 'comments_page.dart';
+import 'moderation.dart';
 
 class LandmarkPreviewCard extends StatefulWidget {
   final String name;
@@ -20,6 +21,9 @@ class LandmarkPreviewCard extends StatefulWidget {
   final VoidCallback? onCommentTap;
   final VoidCallback? onNavigateTap;
 
+  /// Shown as "Report this place" for places added by users.
+  final VoidCallback? onReport;
+
   const LandmarkPreviewCard({
     super.key,
     required this.name,
@@ -35,6 +39,7 @@ class LandmarkPreviewCard extends StatefulWidget {
     required this.onTap,
     this.onCommentTap,
     this.onNavigateTap,
+    this.onReport,
   });
 
   @override
@@ -726,6 +731,44 @@ class _LandmarkPreviewCardState extends State<LandmarkPreviewCard> {
               ),
             ),
           ),
+
+          // Source credit for text and images from Wikipedia / Wikimedia.
+          if (widget.wikidataEntityId != null) ...[
+            const SizedBox(height: 14),
+            InkWell(
+              onTap: () => launchUrl(
+                Uri.parse('https://creativecommons.org/licenses/by-sa/4.0/'),
+                mode: LaunchMode.externalApplication,
+              ),
+              child: Text(
+                tr(
+                  context,
+                  'Text and image from Wikipedia and Wikimedia Commons, CC BY-SA 4.0',
+                  '文字和图片来自 Wikipedia 和 Wikimedia Commons，CC BY-SA 4.0 协议',
+                ),
+                textAlign: TextAlign.center,
+                style: GoogleFonts.crimsonText(
+                  fontSize: 11,
+                  color: SolitudeExplorerTheme.fadedInk,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ],
+
+          if (widget.onReport != null) ...[
+            const SizedBox(height: 6),
+            Center(
+              child: TextButton.icon(
+                onPressed: widget.onReport,
+                icon: const Icon(Icons.flag_outlined, size: 16),
+                label: Text(tr(context, 'Report this place', '举报这个地点')),
+                style: TextButton.styleFrom(
+                  foregroundColor: SolitudeExplorerTheme.fadedInk,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

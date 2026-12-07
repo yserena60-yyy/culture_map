@@ -81,7 +81,7 @@ class SupabaseService {
         .select('id')
         .single();
 
-    return response['id'] as String;
+    return response['id'].toString();
   }
 
   Future<LandmarkStats?> fetchLandmarkStats(String placeId) async {
@@ -218,7 +218,7 @@ class SupabaseService {
       'steps': steps,
     }).select('id').single();
 
-    return response['id'] as String;
+    return response['id'].toString();
   }
 
   // Stamp management

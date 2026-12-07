@@ -13,6 +13,7 @@ import 'help_feedback_page.dart';
 import 'help_feedback_page_new.dart';
 import 'offline_maps_page_new.dart';
 import 'main.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -181,6 +182,16 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(builder: (context) => const HelpFeedbackPageNew()),
+              ),
+            ),
+            _buildDivider(),
+            _buildSettingsTile(
+              icon: Icons.policy_outlined,
+              title: 'Privacy Policy',
+              onTap: () => launchUrl(
+                Uri.parse(
+                    'https://yserena60-yyy.github.io/culture_map/privacy.html'),
+                mode: LaunchMode.externalApplication,
               ),
             ),
             _buildDivider(),

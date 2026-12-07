@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' hide Path;
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -26,6 +27,7 @@ import 'my_drafts_page.dart';
 import 'saved_places_page.dart';
 import 'edit_profile_page.dart';
 import 'locale_controller.dart';
+import 'moderation.dart';
 
 
 // =====================================================================
@@ -102,6 +104,8 @@ class Place {
   final String? imageUrl;
   final int year;
   final List<TimelineAnchor> timelineAnchors;
+  final String? creatorId;
+  final String? wikidataEntityId;
 
   Place({
     required this.id,
@@ -114,7 +118,12 @@ class Place {
     this.wikipediaUrl,
     this.imageUrl,
     this.timelineAnchors = const [],
+    this.creatorId,
+    this.wikidataEntityId,
   });
+
+  /// True for places that users wrote themselves (not copied from Wikidata).
+  bool get isUserContent => wikidataEntityId == null;
 
   factory Place.fromJson(Map<String, dynamic> json) {
     return Place(
@@ -130,7 +139,25 @@ class Place {
       timelineAnchors: (json['timeline_anchors'] as List<dynamic>? ?? [])
           .map((e) => TimelineAnchor.fromJson(e as Map<String, dynamic>))
           .toList(),
+      creatorId: json['creator_id'] as String?,
+      wikidataEntityId: json['wikidata_entity_id'] as String?,
     );
+  }
+
+  /// Columns for a new row. The database fills in id, created_at and
+  /// creator_id itself.
+  Map<String, dynamic> toInsertJson() {
+    return {
+      'name': name,
+      'category': category,
+      'description': description,
+      'lat': lat,
+      'lng': lng,
+      'year': year,
+      if (wikipediaUrl != null && wikipediaUrl!.isNotEmpty)
+        'wikipedia_url': wikipediaUrl,
+      'timeline_anchors': timelineAnchors.map((a) => a.toJson()).toList(),
+    };
   }
 
   Map<String, dynamic> toJson() {
@@ -147,6 +174,74 @@ class Place {
       'timeline_anchors': timelineAnchors.map((a) => a.toJson()).toList(),
     };
   }
+}
+
+// =====================================================================
+// Map credits shown on every map
+// =====================================================================
+class MapCredits extends StatelessWidget {
+  const MapCredits({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontSize: 10,
+      color: Colors.black.withValues(alpha: 0.7),
+      decoration: TextDecoration.underline,
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            onTap: () => launchUrl(Uri.parse('https://www.mapbox.com/about/maps/'),
+                mode: LaunchMode.externalApplication),
+            child: Text('© Mapbox', style: style),
+          ),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: () => launchUrl(
+                Uri.parse('https://www.openstreetmap.org/copyright'),
+                mode: LaunchMode.externalApplication),
+            child: Text('© OpenStreetMap', style: style),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================================
+// Place search (Mapbox Geocoding)
+// Returns up to 5 results shaped like {display_name, lat, lon} with lat/lon
+// as strings, which is what the search lists already expect.
+// =====================================================================
+Future<List<Map<String, dynamic>>> geocodePlaces(String query) async {
+  final uri = Uri.https('api.mapbox.com', '/search/geocode/v6/forward', {
+    'q': query,
+    'limit': '5',
+    'access_token': mapboxAccessToken,
+  });
+  final resp = await http.get(uri).timeout(const Duration(seconds: 15));
+  if (resp.statusCode != 200) {
+    debugPrint('Geocoding failed: HTTP ${resp.statusCode}');
+    return [];
+  }
+  final features = (jsonDecode(resp.body)['features'] as List?) ?? [];
+  return features.map<Map<String, dynamic>>((f) {
+    final props = f['properties'] as Map<String, dynamic>? ?? {};
+    final coords = (f['geometry']?['coordinates'] as List?) ?? [0, 0];
+    return {
+      'display_name': props['full_address'] ?? props['name'] ?? '',
+      'lat': (coords[1] as num).toString(),
+      'lon': (coords[0] as num).toString(),
+    };
+  }).toList();
 }
 
 // =====================================================================
@@ -656,6 +751,45 @@ class _AuthBottomSheetState extends State<AuthBottomSheet> {
                     style:
                         const TextStyle(color: Colors.white, fontSize: 16)),
           ),
+          if (!_isLogin) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                Text(
+                  tr(context, 'By signing up you agree to the ',
+                      '注册即表示你同意'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                GestureDetector(
+                  onTap: () => launchUrl(
+                      Uri.parse(
+                          'https://yserena60-yyy.github.io/culture_map/terms.html'),
+                      mode: LaunchMode.externalApplication),
+                  child: Text(
+                    tr(context, 'Terms of Use', '使用条款'),
+                    style: const TextStyle(
+                        fontSize: 12, decoration: TextDecoration.underline),
+                  ),
+                ),
+                Text(tr(context, ' and ', '和'),
+                    style: const TextStyle(fontSize: 12)),
+                GestureDetector(
+                  onTap: () => launchUrl(
+                      Uri.parse(
+                          'https://yserena60-yyy.github.io/culture_map/privacy.html'),
+                      mode: LaunchMode.externalApplication),
+                  child: Text(
+                    tr(context, 'Privacy Policy', '隐私政策'),
+                    style: const TextStyle(
+                        fontSize: 12, decoration: TextDecoration.underline),
+                  ),
+                ),
+                Text(tr(context, '.', '。'),
+                    style: const TextStyle(fontSize: 12)),
+              ],
+            ),
+          ],
           TextButton(
             onPressed: () => setState(() {
               _isLogin = !_isLogin;
@@ -1562,12 +1696,8 @@ class _MapPageState extends State<MapPage> {
     if (q.trim().isEmpty) return;
     setState(() => _loadingSearch = true);
     try {
-      final resp = await http.get(
-        Uri.parse(
-            'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(q)}&format=json&limit=5'),
-        headers: {if (!kIsWeb) 'User-Agent': 'culture_map_app'},
-      );
-      setState(() => _searchResults = jsonDecode(resp.body).take(5).toList());
+      final results = await geocodePlaces(q);
+      setState(() => _searchResults = results);
     } catch (e) {
       setState(() => _searchResults = []);
     } finally {
@@ -1682,13 +1812,31 @@ class _MapPageState extends State<MapPage> {
       final url = Uri.parse(
           'https://query.wikidata.org/sparql?query=${Uri.encodeComponent(sparqlQuery)}&format=json');
 
-      final response = await http.get(url, headers: {
-        if (!kIsWeb)
-          'User-Agent': _wikimediaUserAgent,
-        'Accept': 'application/json'
-      });
+      // Wikidata is sometimes slow on the first query for an area, so try
+      // twice before telling the user.
+      http.Response? response;
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        try {
+          response = await http.get(url, headers: {
+            if (!kIsWeb) 'User-Agent': _wikimediaUserAgent,
+            'Accept': 'application/json'
+          }).timeout(const Duration(seconds: 30));
+          if (response.statusCode == 200) break;
+          debugPrint('Wikidata attempt $attempt: HTTP ${response.statusCode}');
+        } catch (e) {
+          debugPrint('Wikidata attempt $attempt failed: $e');
+          response = null;
+        }
+        if (generation != _wikiSearchGeneration) return;
+        if (attempt == 1) await Future.delayed(const Duration(seconds: 2));
+      }
 
-      if (response.statusCode != 200) return;
+      if (response == null || response.statusCode != 200) {
+        if (mounted && generation == _wikiSearchGeneration) {
+          _showWikiLoadError(center);
+        }
+        return;
+      }
 
       final data = jsonDecode(response.body);
       final bindings = data['results']['bindings'] as List;
@@ -1806,6 +1954,18 @@ class _MapPageState extends State<MapPage> {
         setState(() => _loadingWiki = false);
       }
     }
+  }
+
+  void _showWikiLoadError(LatLng center) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      duration: const Duration(seconds: 8),
+      content: Text(tr(context, 'Could not load nearby landmarks.',
+          '附近地标加载失败。')),
+      action: SnackBarAction(
+        label: tr(context, 'Retry', '重试'),
+        onPressed: () => _searchWikidataNearby(center),
+      ),
+    ));
   }
 
   static const String _wikimediaUserAgent =
@@ -2023,6 +2183,14 @@ class _MapPageState extends State<MapPage> {
             onCommentTap: () {
               Navigator.pop(ctx);
             },
+            onReport: place.isUserContent
+                ? () => showContentActions(
+                      context,
+                      contentType: 'place',
+                      contentId: place.id,
+                      authorId: place.creatorId,
+                    )
+                : null,
           ),
         ),
       ),
@@ -3376,6 +3544,12 @@ class _MapPageState extends State<MapPage> {
           ),
         ],
 
+        // Map data credits (required by Mapbox and OpenStreetMap).
+        const Positioned(
+          bottom: 132,
+          left: 12,
+          child: MapCredits(),
+        ),
         // Bottom card (time slider or route tour)
         Positioned(
           bottom: 24,
@@ -3481,7 +3655,7 @@ class _AddPlacePageState extends State<AddPlacePage> {
     );
 
     try {
-      await Supabase.instance.client.from('places').insert(newPlace.toJson());
+      await Supabase.instance.client.from('places').insert(newPlace.toInsertJson());
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
@@ -3647,10 +3821,17 @@ class _PickLocationPageState extends State<PickLocationPage> {
     if (q.trim().isEmpty) return;
     setState(() => _loading = true);
     try {
+      // OpenStreetMap search here: the picked coordinate is saved with the
+      // new place, and OSM data may be stored (credit: OpenStreetMap
+      // contributors, ODbL). Mapbox's free search results may not be stored.
       final resp = await http.get(
         Uri.parse(
             'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(q)}&format=json&limit=5'),
-        headers: {if (!kIsWeb) 'User-Agent': 'culture_map_app'},
+        headers: {
+          if (!kIsWeb)
+            'User-Agent':
+                'Vestige/1.0 (https://github.com/yserena60-yyy/culture_map)',
+        },
       );
       setState(() => _results = jsonDecode(resp.body).take(5).toList());
     } catch (e) {
@@ -3694,6 +3875,13 @@ class _PickLocationPageState extends State<PickLocationPage> {
                   maxZoom: 22,
                   tileSize: 512,
                   zoomOffset: -1),
+              const Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: EdgeInsets.all(8),
+                  child: MapCredits(),
+                ),
+              ),
               if (_selected != null)
                 MarkerLayer(markers: [
                   Marker(
