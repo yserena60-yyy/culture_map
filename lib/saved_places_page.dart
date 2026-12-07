@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'solitude_explorer_theme.dart';
+import 'year_precision.dart';
 
 class SavedPlacesPage extends StatefulWidget {
   const SavedPlacesPage({super.key});
@@ -219,6 +220,8 @@ class _SavedPlacesPageState extends State<SavedPlacesPage> {
     final placeName = bookmark['place_name'] as String? ?? 'Unknown Place';
     final category = bookmark['place_category'] as String? ?? '';
     final year = bookmark['place_year'] as int?;
+    final yearPrecision =
+        datePrecisionFromName(bookmark['place_year_precision'] as String?);
     final imageUrl = bookmark['place_image_url'] as String?;
     final description = bookmark['place_description'] as String?;
     final lat = bookmark['place_lat'] as double?;
@@ -326,7 +329,7 @@ class _SavedPlacesPageState extends State<SavedPlacesPage> {
                                 size: 14, color: SolitudeExplorerTheme.compassGold),
                             const SizedBox(width: 6),
                             Text(
-                              _formatYear(year),
+                              YearSpan(year, yearPrecision).label(context),
                               style: GoogleFonts.crimsonText(
                                 fontSize: 12,
                                 color: SolitudeExplorerTheme.compassGold,
@@ -397,7 +400,4 @@ class _SavedPlacesPageState extends State<SavedPlacesPage> {
     );
   }
 
-  String _formatYear(int year) {
-    return year < 0 ? '${-year} BC' : 'AD $year';
-  }
 }

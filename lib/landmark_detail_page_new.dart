@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'solitude_explorer_theme.dart';
 import 'main.dart' show TimelineAnchor;
+import 'year_precision.dart';
 
 class LandmarkDetailPageNew extends StatefulWidget {
   final String? placeId;
@@ -14,6 +15,7 @@ class LandmarkDetailPageNew extends StatefulWidget {
   final String name;
   final String category;
   final int builtYear;
+  final DatePrecision yearPrecision;
   final String? wikipediaUrl;
   final String? description;
   final String? imageUrl;
@@ -29,6 +31,7 @@ class LandmarkDetailPageNew extends StatefulWidget {
     required this.name,
     required this.category,
     required this.builtYear,
+    this.yearPrecision = DatePrecision.exact,
     this.wikipediaUrl,
     this.description,
     this.imageUrl,
@@ -161,9 +164,6 @@ class _LandmarkDetailPageNewState extends State<LandmarkDetailPageNew> {
     }
   }
 
-  String _formatYear(int year) {
-    return year < 0 ? '${-year} BC' : 'AD $year';
-  }
 
   double _calculateDistance() {
     if (widget.currentLocation == null) return 0;
@@ -254,7 +254,8 @@ class _LandmarkDetailPageNewState extends State<LandmarkDetailPageNew> {
                                 size: 14, color: SolitudeExplorerTheme.agedYellow),
                             const SizedBox(width: 4),
                             Text(
-                              _formatYear(widget.builtYear),
+                              YearSpan(widget.builtYear, widget.yearPrecision)
+                                  .label(context),
                               style: TextStyle(
                                 fontSize: 12,
                                 color: SolitudeExplorerTheme.agedYellow,
