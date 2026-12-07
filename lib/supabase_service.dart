@@ -1,4 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:flutter/foundation.dart';
 import 'models.dart';
 
 class SupabaseService {
@@ -203,22 +204,56 @@ class SupabaseService {
   }
 
   // Route management
+  // A route is one row in `routes` plus one row per stop in `route_nodes`.
   Future<String> createRoute({
     required String name,
     required String description,
     required List<Map<String, dynamic>> steps,
+    String? colorHex,
   }) async {
     final user = _client.auth.currentUser;
     if (user == null) throw Exception('User not authenticated');
 
-    final response = await _client.from('routes').insert({
-      'user_id': user.id,
-      'name': name,
+    final route = await _client.from('routes').insert({
+      'creator_id': user.id,
+      'title': name,
       'description': description,
-      'steps': steps,
+      'color_hex': colorHex,
+      'is_public': true,
     }).select('id').single();
+    final routeId = route['id'].toString();
 
-    return response['id'].toString();
+    final nodes = <Map<String, dynamic>>[];
+    for (var i = 0; i < steps.length; i++) {
+      final step = steps[i];
+      nodes.add({
+        'route_id': routeId,
+        'title': step['title'],
+        'description': step['description'],
+        'lat': step['lat'],
+        'lng': step['lng'],
+        'node_order': i,
+      });
+    }
+    if (nodes.isNotEmpty) {
+      await _client.from('route_nodes').insert(nodes);
+    }
+    return routeId;
+  }
+
+  /// Public routes with their stops, newest first.
+  Future<List<Map<String, dynamic>>> fetchPublicRoutes() async {
+    try {
+      final response = await _client
+          .from('routes')
+          .select('id, title, description, color_hex, creator_id, route_nodes(*)')
+          .eq('is_public', true)
+          .order('created_at', ascending: false);
+      return List<Map<String, dynamic>>.from(response as List);
+    } catch (e) {
+      debugPrint('Error fetching routes: $e');
+      return [];
+    }
   }
 
   // Stamp management
