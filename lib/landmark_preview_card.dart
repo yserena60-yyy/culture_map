@@ -5,11 +5,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'solitude_explorer_theme.dart';
 import 'comments_page.dart';
 import 'moderation.dart';
+import 'year_precision.dart';
 
 class LandmarkPreviewCard extends StatefulWidget {
   final String name;
   final String category;
   final int builtYear;
+  /// How precise [builtYear] is (exact, about, decade, century...).
+  final DatePrecision yearPrecision;
   final String? imageUrl;
   final String? description;
   final String? wikipediaUrl;
@@ -29,6 +32,7 @@ class LandmarkPreviewCard extends StatefulWidget {
     required this.name,
     required this.category,
     required this.builtYear,
+    this.yearPrecision = DatePrecision.exact,
     this.imageUrl,
     this.description,
     this.wikipediaUrl,
@@ -179,6 +183,7 @@ class _LandmarkPreviewCardState extends State<LandmarkPreviewCard> {
           'place_name': widget.name,
           'place_category': widget.category,
           'place_year': widget.builtYear,
+          'place_year_precision': widget.yearPrecision.name,
           'place_image_url': widget.imageUrl,
           'place_description': widget.description,
           'place_wikipedia_url': widget.wikipediaUrl,
@@ -438,7 +443,8 @@ class _LandmarkPreviewCardState extends State<LandmarkPreviewCard> {
                         size: 15, color: SolitudeExplorerTheme.compassGold),
                     const SizedBox(width: 7),
                     Text(
-                      _formatYear(widget.builtYear),
+                      YearSpan(widget.builtYear, widget.yearPrecision)
+                          .label(context),
                       style: GoogleFonts.crimsonText(
                         fontSize: 13,
                         color: SolitudeExplorerTheme.compassGold,
@@ -774,7 +780,4 @@ class _LandmarkPreviewCardState extends State<LandmarkPreviewCard> {
     );
   }
 
-  String _formatYear(int year) {
-    return year < 0 ? '${-year} BC' : 'AD $year';
-  }
 }

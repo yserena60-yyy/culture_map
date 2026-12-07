@@ -28,6 +28,7 @@ import 'saved_places_page.dart';
 import 'edit_profile_page.dart';
 import 'locale_controller.dart';
 import 'moderation.dart';
+import 'year_precision.dart';
 
 
 // =====================================================================
@@ -106,6 +107,9 @@ class Place {
   final List<TimelineAnchor> timelineAnchors;
   final String? creatorId;
   final String? wikidataEntityId;
+  final DatePrecision yearPrecision;
+
+  YearSpan get yearSpan => YearSpan(year, yearPrecision);
 
   Place({
     required this.id,
@@ -120,6 +124,7 @@ class Place {
     this.timelineAnchors = const [],
     this.creatorId,
     this.wikidataEntityId,
+    this.yearPrecision = DatePrecision.exact,
   });
 
   /// True for places that users wrote themselves (not copied from Wikidata).
@@ -141,6 +146,7 @@ class Place {
           .toList(),
       creatorId: json['creator_id'] as String?,
       wikidataEntityId: json['wikidata_entity_id'] as String?,
+      yearPrecision: datePrecisionFromName(json['year_precision'] as String?),
     );
   }
 
@@ -154,6 +160,7 @@ class Place {
       'lat': lat,
       'lng': lng,
       'year': year,
+      'year_precision': yearPrecision.name,
       if (wikipediaUrl != null && wikipediaUrl!.isNotEmpty)
         'wikipedia_url': wikipediaUrl,
       'timeline_anchors': timelineAnchors.map((a) => a.toJson()).toList(),
@@ -255,6 +262,8 @@ class WikiPlace {
   final double lng;
   final int numericYear;
   final String displayYear;
+  /// The date with its precision (exact year, decade, century...).
+  final YearSpan yearSpan;
   final String? articleUrl;
   final String? imageUrl;
   final String? description;
@@ -268,6 +277,7 @@ class WikiPlace {
     required this.lng,
     required this.numericYear,
     required this.displayYear,
+    required this.yearSpan,
     this.articleUrl,
     this.imageUrl,
     this.description,
@@ -1847,14 +1857,19 @@ class _MapPageState extends State<MapPage> {
     setState(() => _loadingWiki = true);
     try {
       final sparqlQuery = '''
-        SELECT ?place ?placeLabel ?coords ?inception ?article ?distance ?sitelinks ?image ?description ?instanceLabel WHERE {
+        SELECT ?place ?placeLabel ?coords ?inception ?precision ?sourcing ?article ?distance ?sitelinks ?image ?description ?instanceLabel WHERE {
           SERVICE wikibase:around {
             ?place wdt:P625 ?coords .
             bd:serviceParam wikibase:center "Point(${center.longitude} ${center.latitude})"^^geo:wktLiteral .
             bd:serviceParam wikibase:radius "5" .
             bd:serviceParam wikibase:distance ?distance .
           }
-          ?place wdt:P571 ?inception .
+          ?place p:P571 ?inceptionStatement .
+          ?inceptionStatement a wikibase:BestRank ;
+                              psv:P571 ?inceptionValue .
+          ?inceptionValue wikibase:timeValue ?inception ;
+                          wikibase:timePrecision ?precision .
+          OPTIONAL { ?inceptionStatement pq:P1480 ?sourcing . }
           OPTIONAL { ?place wikibase:sitelinks ?sitelinks . }
           OPTIONAL { ?place wdt:P31 ?instance . }
           OPTIONAL { ?place wdt:P18 ?image . }
@@ -1919,6 +1934,8 @@ class _MapPageState extends State<MapPage> {
       final Map<String, String> imageByEntity = {};
       final Map<String, String> descriptionByEntity = {};
       final Map<String, String> sitelinksByEntity = {};
+      // Q5727902 = "circa" (Wikidata "sourcing circumstances" qualifier)
+      final Set<String> circaEntities = {};
       for (var item in bindings) {
         final placeUrl = item['place']['value'] as String;
         final entityId = placeUrl.split('/').last;
@@ -1934,6 +1951,10 @@ class _MapPageState extends State<MapPage> {
         if (description != null) descriptionByEntity[entityId] = description;
         final sitelinksStr = item['sitelinks']?['value'] as String?;
         if (sitelinksStr != null) sitelinksByEntity[entityId] = sitelinksStr;
+        final sourcing = item['sourcing']?['value'] as String?;
+        if (sourcing != null && sourcing.endsWith('/Q5727902')) {
+          circaEntities.add(entityId);
+        }
       }
 
       String? bestTypeLabel(String entityId) {
@@ -1964,18 +1985,23 @@ class _MapPageState extends State<MapPage> {
 
         final dateStr = item['inception']['value'] as String;
         int numericYear = 0;
-        String displayYear = "Unknown";
+        late YearSpan span;
 
         try {
           bool isBC = dateStr.startsWith('-');
           String cleanStr = isBC ? dateStr.substring(1) : dateStr;
           int year = int.parse(cleanStr.split('-').first);
+          // The query service writes BC years astronomically (0 = 1 BC).
           int actualYear = isBC ? year + 1 : year;
           numericYear = isBC ? -actualYear : actualYear;
-          displayYear = isBC ? '$actualYear BC' : 'AD $actualYear';
+          final precision =
+              int.tryParse(item['precision']?['value'] as String? ?? '') ?? 9;
+          span = YearSpan.fromWikidata(numericYear, precision,
+              circa: circaEntities.contains(entityId));
         } catch (_) {
           continue;
         }
+        final displayYear = span.labelEn;
 
         final sitelinksStr = sitelinksByEntity[entityId];
         final sitelinks =
@@ -2003,6 +2029,7 @@ class _MapPageState extends State<MapPage> {
           lng: lng,
           numericYear: numericYear,
           displayYear: displayYear,
+          yearSpan: span,
           articleUrl: articleUrl,
           imageUrl: imageUrl,
           description: description,
@@ -2084,6 +2111,7 @@ class _MapPageState extends State<MapPage> {
       lng: place.lng,
       numericYear: place.numericYear,
       displayYear: place.displayYear,
+      yearSpan: place.yearSpan,
       articleUrl: place.articleUrl,
       imageUrl: content['image'] ?? place.imageUrl,
       description:
@@ -2148,6 +2176,7 @@ class _MapPageState extends State<MapPage> {
             name: wikiPlace.title,
             category: wikiPlace.type ?? 'Landmark',
             builtYear: wikiPlace.numericYear,
+            yearPrecision: wikiPlace.yearSpan.precision,
             wikipediaUrl: wikiPlace.articleUrl,
             wikidataEntityId: wikiPlace.entityId,
             description: wikiPlace.description,
@@ -2163,6 +2192,7 @@ class _MapPageState extends State<MapPage> {
                     name: wikiPlace.title,
                     category: wikiPlace.type ?? 'Heritage Site',
                     builtYear: wikiPlace.numericYear,
+                    yearPrecision: wikiPlace.yearSpan.precision,
                     wikipediaUrl: wikiPlace.articleUrl,
                     lat: wikiPlace.lat,
                     lng: wikiPlace.lng,
@@ -2182,6 +2212,7 @@ class _MapPageState extends State<MapPage> {
                     name: wikiPlace.title,
                     category: wikiPlace.type ?? 'Heritage Site',
                     builtYear: wikiPlace.numericYear,
+                    yearPrecision: wikiPlace.yearSpan.precision,
                     wikipediaUrl: wikiPlace.articleUrl,
                     lat: wikiPlace.lat,
                     lng: wikiPlace.lng,
@@ -2225,6 +2256,7 @@ class _MapPageState extends State<MapPage> {
             name: place.name,
             category: place.category ?? 'Landmark',
             builtYear: place.year,
+            yearPrecision: place.yearPrecision,
             wikipediaUrl: place.wikipediaUrl,
             placeId: place.id,
             description: place.description,
@@ -2240,6 +2272,7 @@ class _MapPageState extends State<MapPage> {
                     name: place.name,
                     category: place.category ?? 'Landmark',
                     builtYear: place.year,
+                    yearPrecision: place.yearPrecision,
                     wikipediaUrl: place.wikipediaUrl,
                     lat: place.lat,
                     lng: place.lng,
@@ -2968,7 +3001,7 @@ class _MapPageState extends State<MapPage> {
     final filteredWikiMarkers = _wikiPlaces
         .where((p) {
           // Filter by year range
-          if (p.numericYear < _yearRange.start || p.numericYear > _yearRange.end) {
+          if (!p.yearSpan.overlaps(_yearRange.start, _yearRange.end)) {
             return false;
           }
           // If showing only destination, filter out other places
@@ -3031,8 +3064,7 @@ class _MapPageState extends State<MapPage> {
     final filteredUserMarkers = widget.places
         .where((p) =>
             p.category != 'Crowdsourced Route' &&
-            p.year >= _yearRange.start &&
-            p.year <= _yearRange.end)
+            p.yearSpan.overlaps(_yearRange.start, _yearRange.end))
         .map((p) => Marker(
               point: LatLng(p.lat, p.lng),
               width: 22,
@@ -3661,7 +3693,7 @@ class PlaceDetailPage extends StatelessWidget {
               runSpacing: 8,
               children: [
                 Chip(label: Text(place.category)),
-                Chip(label: Text('Year: ${place.year}')),
+                Chip(label: Text(place.yearSpan.label(context))),
                 Chip(
                     label: Text(
                         '${place.lat.toStringAsFixed(4)}, ${place.lng.toStringAsFixed(4)}')),
@@ -3698,6 +3730,7 @@ class _AddPlacePageState extends State<AddPlacePage> {
   final _wikiUrl = TextEditingController();
   String _category = 'Heritage Site';
   double _year = 1800;
+  DatePrecision _yearPrecision = DatePrecision.exact;
   LatLng? _picked;
   bool _isUploading = false;
 
@@ -3725,6 +3758,7 @@ class _AddPlacePageState extends State<AddPlacePage> {
       lat: _picked!.latitude,
       lng: _picked!.longitude,
       year: _year.toInt(),
+      yearPrecision: _yearPrecision,
       wikipediaUrl: _wikiUrl.text.trim(),
     );
 
@@ -3783,11 +3817,7 @@ class _AddPlacePageState extends State<AddPlacePage> {
                 child: Column(
                   children: [
                     Text(
-                        (_year < 0
-                            ? AppLocalizations.of(context)!
-                                .formatYearIntBC(-_year.toInt())
-                            : AppLocalizations.of(context)!
-                                .formatYearIntAD(_year.toInt())),
+                        YearSpan(_year.toInt(), _yearPrecision).label(context),
                         style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -3801,8 +3831,38 @@ class _AddPlacePageState extends State<AddPlacePage> {
                               .formatYearIntBC(-_year.toInt())
                           : AppLocalizations.of(context)!
                               .formatYearIntAD(_year.toInt())),
-                      onChanged: (v) =>
-                          setState(() => _year = v.roundToDouble()),
+                      onChanged: (v) => setState(() {
+                        // There is no year 0.
+                        final y = v.roundToDouble();
+                        _year = y == 0 ? 1 : y;
+                      }),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final p in [
+                          DatePrecision.exact,
+                          DatePrecision.circa,
+                          DatePrecision.decade,
+                          DatePrecision.century,
+                        ])
+                          ChoiceChip(
+                            label: Text(datePrecisionChoiceLabel(context, p)),
+                            selected: _yearPrecision == p,
+                            onSelected: (_) =>
+                                setState(() => _yearPrecision = p),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      tr(context,
+                          'Not sure of the exact year? Pick the closest year and choose "About", "Decade" or "Century".',
+                          '不确定具体年份时，选一个最接近的年份，再选"大约""年代"或"世纪"。'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                   ],
                 ),
