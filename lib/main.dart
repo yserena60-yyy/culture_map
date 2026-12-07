@@ -1034,7 +1034,7 @@ class MePage extends StatefulWidget {
 class _MePageState extends State<MePage> {
   User? _user;
   bool _isLoadingStats = true;
-  int _explorationMileage = 0;
+  int _collectedStamps = 0;
   int _unlockedLandmarks = 0;
   int _completedRoutes = 0;
   int _knowledgeContributions = 0;
@@ -1057,7 +1057,7 @@ class _MePageState extends State<MePage> {
       if (mounted) {
         setState(() {
           _isLoadingStats = false;
-          _explorationMileage = 0;
+          _collectedStamps = 0;
           _unlockedLandmarks = 0;
           _completedRoutes = 0;
           _knowledgeContributions = 0;
@@ -1071,24 +1071,58 @@ class _MePageState extends State<MePage> {
       final userId = _user!.id;
       final client = Supabase.instance.client;
 
-      final stampsRes =
-          await client.from('user_stamps').select('id').eq('user_id', userId);
-      final unlockedCount = (stampsRes as List).length;
+      // Check-ins: one row per stamp (and per stop for route stamps).
+      final checkins = List<Map<String, dynamic>>.from(await client
+          .from('stamp_checkins')
+          .select('stamp_id, waypoint_index, photo_url')
+          .eq('user_id', userId));
 
-      final reviewsRes =
-          await client.from('stamp_reviews').select('id').eq('user_id', userId);
-      final reviewCount = (reviewsRes as List).length;
+      final stampIds = checkins.map((c) => c['stamp_id'].toString()).toSet();
+      final visitedPoints = checkins
+          .map((c) => '${c['stamp_id']}:${c['waypoint_index'] ?? 0}')
+          .toSet();
+      final photoCheckins = checkins
+          .where((c) => (c['photo_url'] as String?)?.isNotEmpty ?? false)
+          .length;
 
-      final routesRes =
+      // A route is complete when every stop of a route stamp is checked in.
+      final waypoints = List<Map<String, dynamic>>.from(await client
+          .from('stamp_route_waypoints')
+          .select('stamp_id, step_order'));
+      final stopsByStamp = <String, Set<int>>{};
+      for (final w in waypoints) {
+        stopsByStamp
+            .putIfAbsent(w['stamp_id'].toString(), () => <int>{})
+            .add((w['step_order'] as num).toInt());
+      }
+      var completedRoutes = 0;
+      stopsByStamp.forEach((stampId, stops) {
+        if (stops.isNotEmpty &&
+            stops.every((i) => visitedPoints.contains('$stampId:$i'))) {
+          completedRoutes++;
+        }
+      });
+
+      // Contributions
+      final commentRows =
+          await client.from('comments').select('id').eq('user_id', userId);
+      final placeRows = await client
+          .from('places')
+          .select('id')
+          .eq('creator_id', userId)
+          .isFilter('wikidata_entity_id', null);
+      final routeRows =
           await client.from('routes').select('id').eq('creator_id', userId);
-      final routeCount = (routesRes as List).length;
 
       if (mounted) {
         setState(() {
-          _unlockedLandmarks = unlockedCount;
-          _completedRoutes = 0;
-          _knowledgeContributions = reviewCount + routeCount;
-          _explorationMileage = unlockedCount * 12;
+          _collectedStamps = stampIds.length;
+          _unlockedLandmarks = visitedPoints.length;
+          _completedRoutes = completedRoutes;
+          _knowledgeContributions = (commentRows as List).length +
+              (placeRows as List).length +
+              (routeRows as List).length +
+              photoCheckins;
           _isLoadingStats = false;
         });
       }
@@ -1314,17 +1348,17 @@ class _MePageState extends State<MePage> {
                     : Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
-                          _buildProfileStat('Mileage', '$_explorationMileage',
-                              'km', Icons.route_rounded),
+                          _buildProfileStat(tr(context, 'Stamps', '印章'),
+                              '$_collectedStamps', '', Icons.approval_rounded),
                           _buildStatDivider(),
-                          _buildProfileStat('Landmarks', '$_unlockedLandmarks',
-                              '', Icons.location_on_rounded),
+                          _buildProfileStat(tr(context, 'Landmarks', '地标'),
+                              '$_unlockedLandmarks', '', Icons.location_on_rounded),
                           _buildStatDivider(),
-                          _buildProfileStat('Routes', '$_completedRoutes', '',
-                              Icons.timeline_rounded),
+                          _buildProfileStat(tr(context, 'Routes', '路线'),
+                              '$_completedRoutes', '', Icons.timeline_rounded),
                           _buildStatDivider(),
                           _buildProfileStat(
-                              'Contrib.',
+                              tr(context, 'Contrib.', '贡献'),
                               '$_knowledgeContributions',
                               '',
                               Icons.edit_note_rounded),
@@ -1620,10 +1654,45 @@ class _MapPageState extends State<MapPage> {
     });
   }
 
+  // Routes published by users (routes + route_nodes tables).
+  List<HistoricRoute> _publishedRoutes = [];
+
   @override
   void initState() {
     super.initState();
     _loadCheckableStamps();
+    _loadPublishedRoutes();
+  }
+
+  Future<void> _loadPublishedRoutes() async {
+    final rows = await _supabaseService.fetchPublicRoutes();
+    final routes = <HistoricRoute>[];
+    for (final r in rows) {
+      final nodes = List<Map<String, dynamic>>.from(r['route_nodes'] as List? ?? [])
+        ..sort((a, b) =>
+            ((a['node_order'] as num?) ?? 0).compareTo((b['node_order'] as num?) ?? 0));
+      if (nodes.isEmpty) continue;
+      Color color = Colors.red;
+      final hex = (r['color_hex'] as String?)?.replaceFirst('#', '');
+      if (hex != null && hex.length == 6) {
+        color = Color(int.parse('FF$hex', radix: 16));
+      }
+      routes.add(HistoricRoute(
+        id: 'route_${r['id']}',
+        name: r['title'] as String? ?? '',
+        description: r['description'] as String? ?? '',
+        color: color,
+        steps: nodes
+            .map((n) => RouteStep(
+                  title: n['title'] as String? ?? '',
+                  description: n['description'] as String? ?? '',
+                  location: LatLng((n['lat'] as num).toDouble(),
+                      (n['lng'] as num).toDouble()),
+                ))
+            .toList(),
+      ));
+    }
+    if (mounted) setState(() => _publishedRoutes = routes);
   }
 
   @override
@@ -2399,7 +2468,9 @@ class _MapPageState extends State<MapPage> {
         name: name,
         description: description,
         steps: nodesJson,
+        colorHex: hexColor,
       );
+      _loadPublishedRoutes();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(AppLocalizations.of(context)!.publishSuccess)));
@@ -2478,11 +2549,14 @@ class _MapPageState extends State<MapPage> {
 
   void _showRouteSelectorSheet() {
     final s = AppLocalizations.of(context)!;
-    final crowdsourcedRoutes = widget.places
-        .where((p) => p.category == 'Crowdsourced Route')
-        .map((p) => _parseCrowdsourcedRoute(p))
-        .whereType<HistoricRoute>()
-        .toList();
+    final crowdsourcedRoutes = [
+      ..._publishedRoutes,
+      // Older routes that were stored as places
+      ...widget.places
+          .where((p) => p.category == 'Crowdsourced Route')
+          .map((p) => _parseCrowdsourcedRoute(p))
+          .whereType<HistoricRoute>(),
+    ];
 
     showModalBottomSheet(
       context: context,
