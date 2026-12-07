@@ -29,6 +29,7 @@ import 'edit_profile_page.dart';
 import 'locale_controller.dart';
 import 'moderation.dart';
 import 'year_precision.dart';
+import 'profile_stats_page.dart';
 
 
 // =====================================================================
@@ -1359,19 +1360,23 @@ class _MePageState extends State<MePage> {
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
                           _buildProfileStat(tr(context, 'Stamps', '印章'),
-                              '$_collectedStamps', '', Icons.approval_rounded),
+                              '$_collectedStamps', '', Icons.approval_rounded,
+                              tab: 0),
                           _buildStatDivider(),
                           _buildProfileStat(tr(context, 'Landmarks', '地标'),
-                              '$_unlockedLandmarks', '', Icons.location_on_rounded),
+                              '$_unlockedLandmarks', '', Icons.location_on_rounded,
+                              tab: 1),
                           _buildStatDivider(),
                           _buildProfileStat(tr(context, 'Routes', '路线'),
-                              '$_completedRoutes', '', Icons.timeline_rounded),
+                              '$_completedRoutes', '', Icons.timeline_rounded,
+                              tab: 2),
                           _buildStatDivider(),
                           _buildProfileStat(
                               tr(context, 'Contrib.', '贡献'),
                               '$_knowledgeContributions',
                               '',
-                              Icons.edit_note_rounded),
+                              Icons.edit_note_rounded,
+                              tab: 3),
                         ],
                       ),
               ),
@@ -1467,8 +1472,9 @@ class _MePageState extends State<MePage> {
       );
 
   Widget _buildProfileStat(
-      String label, String value, String unit, IconData icon) {
-    return Column(
+      String label, String value, String unit, IconData icon,
+      {int tab = 0}) {
+    final column = Column(
       children: [
         Icon(icon, size: 18, color: SolitudeExplorerTheme.burgundyRed.withValues(alpha: 0.7)),
         const SizedBox(height: 6),
@@ -1494,6 +1500,22 @@ class _MePageState extends State<MePage> {
             style: const TextStyle(
                 fontSize: 11, color: SolitudeExplorerTheme.fadedInk)),
       ],
+    );
+    if (_user == null) return column;
+    // Tap a number to see what it is made of.
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => ProfileStatsPage(initialTab: tab)),
+        );
+        _loadStats();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: column,
+      ),
     );
   }
 
