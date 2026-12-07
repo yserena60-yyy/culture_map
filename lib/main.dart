@@ -1114,6 +1114,12 @@ class _MePageState extends State<MePage> {
         }
       });
 
+      // Landmarks: places the user marked "I've been here".
+      final visitRows = await client
+          .from('landmark_visits')
+          .select('id')
+          .eq('user_id', userId);
+
       // Contributions
       final commentRows =
           await client.from('comments').select('id').eq('user_id', userId);
@@ -1128,7 +1134,7 @@ class _MePageState extends State<MePage> {
       if (mounted) {
         setState(() {
           _collectedStamps = stampIds.length;
-          _unlockedLandmarks = visitedPoints.length;
+          _unlockedLandmarks = (visitRows as List).length;
           _completedRoutes = completedRoutes;
           _knowledgeContributions = (commentRows as List).length +
               (placeRows as List).length +

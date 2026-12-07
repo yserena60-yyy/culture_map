@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:geolocator/geolocator.dart';
 import 'solitude_explorer_theme.dart';
 import 'comments_page.dart';
 import 'moderation.dart';
@@ -58,6 +59,15 @@ class _LandmarkPreviewCardState extends State<LandmarkPreviewCard> {
   double? _averageRating;
   int _ratingCount = 0;
 
+  // "I've been here"
+  DateTime? _visitedAt;
+  bool _markingVisit = false;
+
+  /// 'wd:<id>' for Wikidata landmarks, 'place:<id>' for user places.
+  String? get _landmarkKey => widget.wikidataEntityId != null
+      ? 'wd:${widget.wikidataEntityId}'
+      : (widget.placeId != null ? 'place:${widget.placeId}' : null);
+
   @override
   void initState() {
     super.initState();
@@ -66,6 +76,80 @@ class _LandmarkPreviewCardState extends State<LandmarkPreviewCard> {
     debugPrint('  wikidataEntityId: ${widget.wikidataEntityId}');
     _checkBookmarkStatus();
     _loadRecentComments();
+    _loadVisit();
+  }
+
+  Future<void> _loadVisit() async {
+    final key = _landmarkKey;
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (key == null || userId == null) return;
+    try {
+      final row = await Supabase.instance.client
+          .from('landmark_visits')
+          .select('visited_at')
+          .eq('user_id', userId)
+          .eq('landmark_key', key)
+          .maybeSingle();
+      if (row != null && mounted) {
+        setState(() =>
+            _visitedAt = DateTime.tryParse(row['visited_at'] as String)?.toLocal());
+      }
+    } catch (e) {
+      debugPrint('Error loading visit: $e');
+    }
+  }
+
+  Future<void> _markVisited() async {
+    final key = _landmarkKey;
+    if (key == null || widget.latitude == null || widget.longitude == null) {
+      return;
+    }
+    if (Supabase.instance.client.auth.currentUser == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr(context, 'Please sign in first.', '请先登录。'))));
+      return;
+    }
+    setState(() => _markingVisit = true);
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw tr(context, 'Location permission is needed.', '需要定位权限。');
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings:
+            const LocationSettings(accuracy: LocationAccuracy.high),
+      );
+      final distance = Geolocator.distanceBetween(pos.latitude, pos.longitude,
+          widget.latitude!, widget.longitude!);
+      if (distance > 500) {
+        final km = distance >= 1000
+            ? '${(distance / 1000).toStringAsFixed(1)} km'
+            : '${distance.round()} m';
+        throw tr(context, 'You are $km away. Get within 500 m to mark it.',
+            '你距离这里还有 $km，走到 500 米以内才能标记。');
+      }
+      await Supabase.instance.client.from('landmark_visits').insert({
+        'landmark_key': key,
+        'name': widget.name,
+        'lat': widget.latitude,
+        'lng': widget.longitude,
+        'user_lat': pos.latitude,
+        'user_lng': pos.longitude,
+      });
+      if (!mounted) return;
+      setState(() => _visitedAt = DateTime.now());
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(tr(context, 'Added to your landmarks.', '已记入你的地标。'))));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _markingVisit = false);
+    }
   }
 
   Future<void> _checkBookmarkStatus() async {
@@ -636,6 +720,46 @@ class _LandmarkPreviewCardState extends State<LandmarkPreviewCard> {
           ],
 
           const SizedBox(height: 20),
+
+          // "I've been here" (counts toward Landmarks on the profile page)
+          if (_landmarkKey != null &&
+              widget.latitude != null &&
+              widget.longitude != null) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed:
+                    (_visitedAt != null || _markingVisit) ? null : _markVisited,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: SolitudeExplorerTheme.compassGoldDark,
+                  side: const BorderSide(
+                      color: SolitudeExplorerTheme.compassGold, width: 2),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                icon: _markingVisit
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : Icon(_visitedAt != null
+                        ? Icons.check_circle
+                        : Icons.where_to_vote_outlined),
+                label: Text(
+                  _visitedAt != null
+                      ? tr(
+                          context,
+                          'Visited · ${_visitedAt!.year}-${_visitedAt!.month.toString().padLeft(2, '0')}-${_visitedAt!.day.toString().padLeft(2, '0')}',
+                          '已来过 · ${_visitedAt!.year}-${_visitedAt!.month.toString().padLeft(2, '0')}-${_visitedAt!.day.toString().padLeft(2, '0')}')
+                      : tr(context, "I've been here", '我来过'),
+                  style: GoogleFonts.crimsonText(
+                      fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // Wikipedia button (top, outlined)
           if (widget.wikipediaUrl != null && widget.wikipediaUrl!.isNotEmpty)

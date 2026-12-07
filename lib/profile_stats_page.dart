@@ -46,7 +46,7 @@ class _ProfileStatsPageState extends State<ProfileStatsPage> {
   String? _error;
 
   List<_StampSummary> _stamps = [];
-  List<Map<String, dynamic>> _visits = []; // one per stamp stop, newest first
+  List<Map<String, dynamic>> _visits = []; // "I've been here", newest first
   List<Map<String, dynamic>> _comments = [];
   List<Map<String, dynamic>> _places = [];
   List<Map<String, dynamic>> _routes = [];
@@ -81,23 +81,20 @@ class _ProfileStatsPageState extends State<ProfileStatsPage> {
 
       final waypoints = List<Map<String, dynamic>>.from(await client
           .from('stamp_route_waypoints')
-          .select('stamp_id, step_order, name'));
-      final stopNames = <String, String>{};
+          .select('stamp_id, step_order'));
       final stopsByStamp = <String, Set<int>>{};
       for (final w in waypoints) {
         final sid = w['stamp_id'].toString();
         final order = (w['step_order'] as num).toInt();
-        stopNames['$sid:$order'] = w['name'] as String? ?? '';
         stopsByStamp.putIfAbsent(sid, () => <int>{}).add(order);
       }
 
-      // Landmarks: one entry per distinct stop (latest visit kept).
-      final seenStops = <String>{};
-      final visits = <Map<String, dynamic>>[];
-      for (final c in checkins) {
-        final key = '${c['stamp_id']}:${c['waypoint_index'] ?? 0}';
-        if (seenStops.add(key)) visits.add(c);
-      }
+      // Landmarks: any landmark marked "I've been here".
+      final visits = List<Map<String, dynamic>>.from(await client
+          .from('landmark_visits')
+          .select('landmark_key, name, visited_at')
+          .eq('user_id', uid)
+          .order('visited_at', ascending: false));
 
       // Stamps: one entry per stamp.
       final byStamp = <String, List<Map<String, dynamic>>>{};
@@ -147,13 +144,7 @@ class _ProfileStatsPageState extends State<ProfileStatsPage> {
       if (!mounted) return;
       setState(() {
         _stamps = stamps;
-        _visits = visits
-            .map((v) => {
-                  ...v,
-                  '_stop_name': stopNames[
-                      '${v['stamp_id']}:${v['waypoint_index'] ?? 0}'],
-                })
-            .toList();
+        _visits = visits;
         _comments = comments;
         _places = places;
         _routes = routes;
@@ -334,60 +325,46 @@ class _ProfileStatsPageState extends State<ProfileStatsPage> {
 
   Widget _landmarksTab() {
     if (_visits.isEmpty) {
-      return _message(tr(context, 'No check-ins yet.', '还没有打卡记录。'));
+      return _message(tr(
+          context,
+          'No landmarks yet. Walk to any landmark on the map, open its card and tap "I\'ve been here".',
+          '还没有地标。走到地图上任何一个地标附近，打开卡片点"我来过"，就会记在这里。'));
     }
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         for (final v in _visits)
-          Builder(builder: (context) {
-            final stamp = v['stamps'] as Map<String, dynamic>? ?? {};
-            final stampName = stamp['name'] as String? ?? '';
-            final stopName = v['_stop_name'] as String?;
-            final title =
-                (stopName != null && stopName.isNotEmpty) ? stopName : stampName;
-            final photo = v['photo_url'] as String?;
-            final note = v['note'] as String?;
-            return _card(
-              onTap: (photo != null && photo.isNotEmpty)
-                  ? () => _showPhoto(photo, note)
-                  : null,
-              child: Row(children: [
-                _thumb(photo, fallback: Icons.location_on_rounded),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 15)),
-                      const SizedBox(height: 4),
-                      Text(
-                        [
-                          if (title != stampName) stampName,
-                          _fmt(_date(v['checked_in_at'])),
-                        ].join(' · '),
+          _card(
+            child: Row(children: [
+              _fallbackBox(Icons.where_to_vote_rounded),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(v['name'] as String? ?? '',
                         style: const TextStyle(
-                            fontSize: 12,
-                            color: SolitudeExplorerTheme.fadedInk),
-                      ),
-                      if (note != null && note.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(note,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 13)),
-                      ],
-                    ],
-                  ),
+                            fontWeight: FontWeight.w600, fontSize: 15)),
+                    const SizedBox(height: 4),
+                    Text(
+                      tr(context, 'Visited ${_fmt(_date(v['visited_at']))}',
+                          '${_fmt(_date(v['visited_at']))} 到访'),
+                      style: const TextStyle(
+                          fontSize: 12, color: SolitudeExplorerTheme.fadedInk),
+                    ),
+                  ],
                 ),
-              ]),
-            );
-          }),
+              ),
+            ]),
+          ),
       ],
     );
   }
+
+  Widget _fallbackBox(IconData icon) => ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(width: 52, height: 52, child: _fallbackIcon(icon)),
+      );
 
   Widget _routesTab() {
     final routeStamps = _stamps.where((s) => s.isRoute).toList();
